@@ -1,0 +1,70 @@
+spring:
+  application:
+    name: credit-requests
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/credit_request_db}
+    username: ${SPRING_DATASOURCE_USERNAME:credit}
+    password: ${SPRING_DATASOURCE_PASSWORD:credit}
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+  cache:
+    type: caffeine
+    cache-names: exchangeRates
+    caffeine:
+      spec: maximumSize=100,expireAfterWrite=1h,recordStats
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:credit}
+    password: ${SPRING_RABBITMQ_PASSWORD:credit}
+
+server:
+  port: 8080
+
+external:
+  frankfurter:
+    url: ${EXTERNAL_FRANKFURTER_URL:https://api.frankfurter.dev/v1}
+    connect-timeout: 1s
+    read-timeout: 3s
+
+credit:
+  events:
+    exchange: credit.events
+    registered-routing-key: credit.request.registered
+    status-changed-routing-key: credit.request.status_changed
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      frankfurter:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+  retry:
+    instances:
+      frankfurter:
+        max-attempts: 2
+        wait-duration: 200ms
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html

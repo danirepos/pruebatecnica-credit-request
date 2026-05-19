@@ -1,0 +1,12 @@
+package com.danirepos.creditrequest.infrastructure.adapter.in.web.dto;
+
+import java.util.List;
+
+public record PageResponse<T>(
+        List<T> content,
+        long totalElements,
+        int totalPages,
+        int page,
+        int size
+) {
+}

@@ -1,0 +1,550 @@
+{
+  "info": {
+    "_postman_id": "0c16f00d-f9f0-48cb-8e38-76c8a0c9c4d1",
+    "name": "Credit Request Service",
+    "description": "Collection for the credit request origination API. Run requests in order to create a credit request, replay idempotency, query, list, update status, generate installments, inspect audit events, and validate error handling.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "System",
+      "description": "Operational endpoints for health and API documentation.",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/actuator/health",
+            "description": "Checks that the application is running and ready."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('health is UP', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().status).to.eql('UP');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "OpenAPI JSON",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/v3/api-docs",
+            "description": "Downloads the generated OpenAPI specification from springdoc."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('openapi document is available', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().openapi).to.exist;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Swagger UI",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/swagger-ui.html",
+            "description": "Returns the Swagger UI entry point."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('swagger ui is available', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Credit Request Service",
+      "description": "Main API endpoints requested in the technical test.",
+      "item": [
+        {
+          "name": "Create credit request",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerName\": \"Postman Test User\",\n  \"customerEmail\": \"{{testEmail}}\",\n  \"customerRfc\": \"{{testRfc}}\",\n  \"requestedAmount\": 250000.00,\n  \"currency\": \"MXN\",\n  \"termMonths\": 24,\n  \"annualInterestRate\": 0.18\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/credit-requests",
+            "description": "Creates a credit request in CREATED status. Frankfurter is called to enrich USD/EUR values. The response id is saved as collection variable `requestId`."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const runId = Date.now().toString();",
+                  "const suffix = runId.slice(-9);",
+                  "pm.collectionVariables.set('runId', runId);",
+                  "pm.collectionVariables.set('idempotencyKey', `postman-${runId}`);",
+                  "pm.collectionVariables.set('testEmail', `postman.${runId}@example.com`);",
+                  "pm.collectionVariables.set('testRfc', `POTU${suffix}`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('created', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set('requestId', body.id);",
+                  "pm.collectionVariables.set('customerId', body.customerId);",
+                  "",
+                  "pm.test('response has calculated amounts', function () {",
+                  "  pm.expect(body.status).to.eql('CREATED');",
+                  "  pm.expect(body.monthlyPayment).to.exist;",
+                  "  pm.expect(body.totalToPay).to.exist;",
+                  "  pm.expect(body.customerId).to.exist;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create credit request - idempotent replay",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerName\": \"Postman Test User\",\n  \"customerEmail\": \"{{testEmail}}\",\n  \"customerRfc\": \"{{testRfc}}\",\n  \"requestedAmount\": 250000.00,\n  \"currency\": \"MXN\",\n  \"termMonths\": 24,\n  \"annualInterestRate\": 0.18\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/credit-requests",
+            "description": "Sends the same request with the same Idempotency-Key. It should return 200 and the same request id."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('idempotent replay returns OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('same request id is returned', function () {",
+                  "  pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('requestId'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get credit request by id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/credit-requests/{{requestId}}",
+            "description": "Fetches the created credit request."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('request exists', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get('requestId'));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List credit requests",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/credit-requests?status=CREATED&page=0&size=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "credit-requests"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "CREATED"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "size",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Lists credit requests with optional filters and pagination."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('list returns a page', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.content).to.be.an('array');",
+                  "  pm.expect(body.page).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Change status to UNDER_REVIEW",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"UNDER_REVIEW\",\n  \"reason\": \"Analyst started review\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/credit-requests/{{requestId}}/status",
+            "description": "Valid transition from CREATED to UNDER_REVIEW."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is UNDER_REVIEW', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().status).to.eql('UNDER_REVIEW');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Change status to APPROVED",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"APPROVED\",\n  \"reason\": \"Cumple politicas crediticias y tiene buen historial\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/credit-requests/{{requestId}}/status",
+            "description": "Valid transition from UNDER_REVIEW to APPROVED. This generates the installment plan."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status is APPROVED', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().status).to.eql('APPROVED');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List audit events",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/credit-requests/{{requestId}}/events",
+            "description": "Lists audit events for the credit request."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('events were registered', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().length).to.be.greaterThan(0);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List installments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/credit-requests/{{requestId}}/installments",
+            "description": "Lists installments generated after approval."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('installments were generated', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().length).to.eql(24);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Errors",
+      "description": "Negative scenarios for validation, idempotency and status transitions.",
+      "item": [
+        {
+          "name": "Validation error",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerName\": \"AB\",\n  \"customerEmail\": \"invalid-email\",\n  \"customerRfc\": \"BAD\",\n  \"requestedAmount\": 0,\n  \"currency\": \"USD\",\n  \"termMonths\": 3,\n  \"annualInterestRate\": 0.90\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/credit-requests",
+            "description": "Invalid payload. It must return the standard error body with VALIDATION_ERROR."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('validation error', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.eql('VALIDATION_ERROR');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Idempotency conflict",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerName\": \"Postman Test User Different\",\n  \"customerEmail\": \"{{testEmail}}\",\n  \"customerRfc\": \"{{testRfc}}\",\n  \"requestedAmount\": 260000.00,\n  \"currency\": \"MXN\",\n  \"termMonths\": 24,\n  \"annualInterestRate\": 0.18\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/credit-requests",
+            "description": "Same Idempotency-Key with a different payload. It must return 409."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('idempotency conflict', function () {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.json().code).to.eql('IDEMPOTENCY_CONFLICT');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid status transition",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"CREATED\",\n  \"reason\": \"Invalid terminal transition\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/credit-requests/{{requestId}}/status",
+            "description": "APPROVED is terminal, so trying to move back to CREATED must return 409."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('invalid status transition', function () {",
+                  "  pm.response.to.have.status(409);",
+                  "  pm.expect(pm.response.json().code).to.eql('INVALID_STATUS_TRANSITION');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Not found",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/credit-requests/00000000-0000-0000-0000-000000000000",
+            "description": "Unknown request id. It must return 404."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('not found', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "  pm.expect(pm.response.json().code).to.eql('NOT_FOUND');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (!pm.collectionVariables.get('requestId')) {",
+          "  pm.collectionVariables.set('requestId', '00000000-0000-0000-0000-000000000000');",
+          "}"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "idempotencyKey",
+      "value": "postman-demo-key-001",
+      "type": "string"
+    },
+    {
+      "key": "runId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "testEmail",
+      "value": "postman.user@example.com",
+      "type": "string"
+    },
+    {
+      "key": "testRfc",
+      "value": "POTU900101AB1",
+      "type": "string"
+    },
+    {
+      "key": "requestId",
+      "value": "00000000-0000-0000-0000-000000000000",
+      "type": "string"
+    },
+    {
+      "key": "customerId",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
